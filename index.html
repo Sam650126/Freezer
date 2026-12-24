@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>冷凍庫故障診斷與排除模擬器 | Walk-in Freezer SCADA HMI</title>
+  <style>
+    /* =========================================================
+       深色工業風 HMI / SCADA 控制盤視覺變數 (零外部依賴)
+       ========================================================= */
+    :root {
+      --bg-base: #05080f;
+      --bg-panel: #0b1322;
+      --bg-card: #111c32;
+      --bg-inset: #060b14;
+      --border-dim: #1c2e4a;
+      --border-bright: #2d4b78;
+      --text-main: #eaf2fc;
+      --text-muted: #7f98b8;
+      --c-cyan: #22d3ee;
+      --c-ice: #7dd3fc;
+      --c-blue: #3b82f6;
+      --c-green: #22c55e;
+      --c-amber: #f59e0b;
+      --c-red: #ef4444;
+      --c-hot: #fb7185;
+      --c-purple: #a855f7;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", "Consolas", ui-monospace, monospace;
+      --radius-lg: 12px;
+      --radius-md: 8px;
+      --radius-sm: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: radial-gradient(circle at top center, #0d1a30 0%, var(--bg-base) 68%);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      line-height: 1.45;
+      padding: 14px;
+      min-height: 100vh;
+    }
+
+    /* =========================================================
+       1. 頂部狀態列
+       ========================================================= */
+    .hmi-header {
+      max-width: 1580px;
+      margin: 0 auto 14px auto;
+      padding: 14px 20px;
+      background: linear-gradient(135deg, rgba(18, 30, 54, 0.94), rgba(9, 15, 28, 0.96));
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(59, 130, 246, 0.14));
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 18px rgba(34, 211, 238, 0.22);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 1.24rem;
+      letter-spacing: 0.4px;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .brand .sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .header-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(17, 28, 50, 0.9);
+      border: 1px solid var(--border-bright);
+      font-size: 0.8rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+    }
+
+    .led {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #475569;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .led.green { background: var(--c-green); box-shadow: 0 0 10px var(--c-green); }
+    .led.amber { background: var(--c-amber); box-shadow: 0 0 10px var(--c-amber); animation: blinkSoft 1s infinite alternate; }
+    .led.red   { background: var(--c-red);   box-shadow: 0 0 12px var(--c-red); animation: blinkFast 0.55s infinite alternate; }
+    .led.cyan  { background: var(--c-cyan);  box-shadow: 0 0 10px var(--c-cyan); }
+
+    @keyframes blinkSoft { from { opacity: 1; } to { opacity: 0.35; } }
+    @keyframes blinkFast { from { opacity: 1; } to { opacity: 0.18; } }
+
+    .btn {
+      padding: 8px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-bright);
+      background: linear-gradient(180deg, #1d2f4e, #121f36);
+      color: var(--text-main);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      box-shadow: 0 2px 0 #04070d;
+      white-space: nowrap;
+    }
+    .btn:hover { filter: brightness(1.18); border-color: var(--c-cyan); }
+    .btn:active { transform: translateY(1px); box-shadow: none; }
+    .btn.rand  { border-color: rgba(168, 85, 247, 0.75); background: linear-gradient(180deg, rgba(168,85,247,0.3), rgba(107,33,168,0.35)); color: #f3e8ff; }
+    .btn.reset { border-color: rgba(245, 158, 11, 0.75); background: linear-gradient(180deg, rgba(180,83,9,0.55), rgba(120,53,15,0.65)); color: #fef3c7; }
+    .btn.defrost { border-color: rgba(251, 113, 133, 0.7); background: linear-gradient(180deg, rgba(190, 18, 60, 0.4), rgba(136, 19, 55, 0.5)); color: #ffe4e6; }
+
+    /* =========================================================
+       2. 主版面格線
+       ========================================================= */
+    .main-grid {
+      max-width: 1580px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.54fr 0.92fr;
+      gap: 14px;
+    }
+    @media (max-width: 1200px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: linear-gradient(180deg, rgba(13, 21, 38, 0.95), rgba(9, 15, 27, 0.97));
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-lg);
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(6px);
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-dim);
+      padding-bottom: 8px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--c-cyan);
+      letter-spacing: 0.4px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .mono-tag {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(34, 211, 238, 0.1);
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      color: var(--c-cyan);
+    }
+
+    /* 警報橫幅 */
+    .alarm-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid var(--c-red);
+      color: #fecaca;
+      font-size: 0.88rem;
+      font-weight: 600;
+      animation: bannerPulse 1.3s infinite;
+    }
+    .alarm-banner.active { display: flex; }
+    .alarm-banner.warn {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: var(--c-amber);
+      color: #fde68a;
+      animation: none;
+    }
+    @keyframes bannerPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.32); }
+      50%      { box-shadow: 0 0 14px 2px rgba(239, 68, 68, 0.48); }
+    }
+
+    /* =========================================================
+       3. KPI 數位儀表板 (8 項卡片)
+       ========================================================= */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 9px;
+    }
+    @media (max-width: 780px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .kpi-card {
+      background: linear-gradient(180deg, rgba(22, 36, 61, 0.92), rgba(14, 23, 41, 0.95));
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.25s ease;
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.6), transparent);
+      opacity: 0.65;
+    }
+    .kpi-card.warn {
+      border-color: var(--c-amber);
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.18), rgba(14, 23, 41, 0.95));
+      animation: kpiWarnPulse 1.4s infinite alternate;
+    }
+    .kpi-card.danger {
+      border-color: var(--c-red);
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.22), rgba(14, 23, 41, 0.95));
+      animation: kpiDangerPulse 0.85s infinite alternate;
+    }
+    @keyframes kpiWarnPulse {
+      from { box-shadow: 0 0 0 rgba(245, 158, 11, 0); }
+      to   { box-shadow: 0 0 12px rgba(245, 158, 11, 0.4); }
+    }
+    @keyframes kpiDangerPulse {
+      from { box-shadow: 0 0 0 rgba(239, 68, 68, 0); }
+      to   { box-shadow: 0 0 15px rgba(239, 68, 68, 0.55); }
+    }
+
+    .kpi-label {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 3px;
+    }
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 1.32rem;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.2;
+    }
+    .kpi-unit {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-weight: 400;
+      margin-left: 3px;
+    }
+    .kpi-sub {
+      font-size: 0.69rem;
+      color: #6b84a6;
+      font-family: var(--font-mono);
+      margin-top: 3px;
+    }
+    .kpi-bar {
+      height: 4px;
+      background: rgba(5, 8, 15, 0.85);
+      border-radius: 2px;
+      margin-top: 6px;
+      overflow: hidden;
+    }
+    .kpi-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--c-blue), var(--c-cyan));
+      transition: width 0.45s ease, background 0.25s;
+    }
+
+    /* =========================================================
+       4. 精緻互動式 SVG 冷凍庫製冷系統圖
+       ========================================================= */
+    .svg-stage {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-md);
+      padding: 10px;
+    }
+    .svg-stage svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .comp-node {
+      cursor: pointer;
+      transition: filter 0.2s ease;
+    }
+    .comp-node:hover {
+      filter: brightness(1.22) drop-shadow(0 0 6px rgba(34, 211, 238, 0.45));
+    }
+
+    /* 管路流動動畫 */
+    .pipe-flow {
+      stroke-dasharray: 12 8;
+      animation: flowMove 0.8s linear infinite;
+    }
+    .pipe-stop {
+      animation-play-state: paused !important;
+      opacity: 0.28;
+    }
+    @keyframes flowMove {
+      from { stroke-dashoffset: 40; }
+      to   { stroke-dashoffset: 0; }
+    }
+
+    /* 風扇旋轉 */
+    .spin-evap-fan {
+      transform-origin: 185px 128px;
+      animation: spin360 0.45s linear infinite;
+    }
+    .spin-cond-fan {
+      transform-origin: 735px 136px;
+      animation: spin360 0.55s linear infinite;
+    }
+    .spin-stop {
+      animation-play-state: paused !important;
+    }
+    @keyframes spin360 {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+
+    /* 冷風粒子 */
+    .cool-wind {
+      animation: windDrift 1.4s linear infinite;
+    }
+    .wind-stop { display: none; }
+    @keyframes windDrift {
+      0%   { transform: translateX(0); opacity: 0.9; }
+      100% { transform: translateX(42px); opacity: 0; }
+    }
+
+    /* 除霜電熱管發紅 */
+    .heater-glow {
+      stroke: #ef4444 !important;
+      stroke-width: 4 !important;
+      filter: drop-shadow(0 0 8px #ef4444);
+      animation: heatPulse 0.7s infinite alternate;
+    }
+    @keyframes heatPulse {
+      from { opacity: 0.7; }
+      to   { opacity: 1; }
+    }
+
+    /* 視液鏡氣泡動畫 */
+    .bubble {
+      animation: bubbleRise 1.1s infinite ease-in;
+    }
+    @keyframes bubbleRise {
+      0%   { transform: translate(0, 6px); opacity: 0.9; }
+      100% { transform: translate(0, -8px); opacity: 0; }
+    }
+
+    /* 元件異常高亮環 */
+    .fault-ring-red {
+      stroke: var(--c-red) !important;
+      stroke-width: 3.5 !important;
+      animation: ringRed 0.6s infinite alternate;
+    }
+    .fault-ring-amber {
+      stroke: var(--c-amber) !important;
+      stroke-width: 3.5 !important;
+      animation: ringAmber 0.75s infinite alternate;
+    }
+    @keyframes ringRed {
+      from { filter: drop-shadow(0 0 2px #ef4444); }
+      to   { filter: drop-shadow(0 0 12px #ef4444); }
+    }
+    @keyframes ringAmber {
+      from { filter: drop-shadow(0 0 2px #f59e0b); }
+      to   { filter: drop-shadow(0 0 10px #f59e0b); }
+    }
+
+    .comp-detail-bar {
+      margin-top: 8px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: #0d1627;
+      border: 1px solid var(--border-dim);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .comp-detail-bar strong { color: var(--c-cyan); }
+
+    /* =========================================================
+       5. 故障情境選擇器 (9 顆按鈕：NORMAL + 8 故障)
+       ========================================================= */
+    .scenario-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    @media (max-width: 680px) {
+      .scenario-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .sc-btn {
+      padding: 8px 10px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-dim);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 0.77rem;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      line-height: 1.3;
+    }
+    .sc-btn:hover { border-color: var(--c-cyan); background: #182946; }
+    .sc-btn.active {
+      border-color: var(--c-red);
+      background: rgba(239, 68, 68, 0.18);
+      color: #fecaca;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
+    }
+    .sc-btn.normal-active {
+      border-color: var(--c-green);
+      background: rgba(34, 197, 94, 0.16);
+      color: #bbf7d0;
+    }
+    .sc-btn .code {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--c-cyan);
+      margin-bottom: 3px;
+    }
+
+    /* =========================================================
+       6. 右側：三步驟互動式診斷與排除精靈
+       ========================================================= */
+    .wizard-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-md);
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+
+    .timer-badge {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--c-amber);
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+
+    .step-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--c-cyan);
+      margin-bottom: 6px;
+    }
+
+    .measure-item {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      margin-bottom: 6px;
+      font-size: 0.8rem;
+    }
+    .measure-item.done {
+      border-color: var(--c-cyan);
+      background: rgba(34, 211, 238, 0.07);
+    }
+    .measure-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .measure-val {
+      margin-top: 5px;
+      padding-top: 5px;
+      border-top: 1px dashed #243554;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: #fde68a;
+    }
+
+    .btn-sm {
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--c-cyan);
+      background: rgba(34, 211, 238, 0.14);
+      color: var(--c-cyan);
+      font-size: 0.73rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .btn-sm:hover:not(:disabled) { background: var(--c-cyan); color: #05080f; }
+    .btn-sm:disabled {
+      border-color: var(--c-green);
+      color: var(--c-green);
+      background: transparent;
+      cursor: default;
+    }
+
+    .option-card {
+      padding: 8px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-dim);
+      background: var(--bg-inset);
+      font-size: 0.8rem;
+      cursor: pointer;
+      margin-bottom: 6px;
+      transition: all 0.15s;
+    }
+    .option-card:hover { border-color: var(--c-cyan); background: #101b2e; }
+    .option-card.correct { border-color: var(--c-green); background: rgba(34, 197, 94, 0.16); color: #bbf7d0; }
+    .option-card.wrong   { border-color: var(--c-red);   background: rgba(239, 68, 68, 0.16); color: #fecaca; }
+
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+    .act-btn {
+      padding: 8px 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-bright);
+      background: var(--bg-inset);
+      color: var(--text-main);
+      font-size: 0.77rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: center;
+    }
+    .act-btn:hover:not(:disabled) { border-color: var(--c-amber); background: rgba(245, 158, 11, 0.14); }
+    .act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .act-btn.fixed {
+      border-color: var(--c-green);
+      background: rgba(34, 197, 94, 0.18);
+      color: #bbf7d0;
+      opacity: 1;
+    }
+
+    .feedback {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .feedback.ok  { background: rgba(34, 197, 94, 0.14); border: 1px solid var(--c-green); color: #bbf7d0; }
+    .feedback.err { background: rgba(239, 68, 68, 0.14); border: 1px solid var(--c-red);   color: #fecaca; }
+
+    /* =========================================================
+       7. 底部事件紀錄 Log 面板
+       ========================================================= */
+    .log-panel {
+      max-width: 1580px;
+      margin: 14px auto 0 auto;
+    }
+    .log-box {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-md);
+      padding: 9px 12px;
+      height: 150px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .log-line.info { color: #94a3b8; }
+    .log-line.ok   { color: #4ade80; }
+    .log-line.warn { color: #fbbf24; }
+    .log-line.err  { color: #f87171; background: rgba(239, 68, 68, 0.08); border-radius: 3px; padding: 1px 5px; }
+  </style>
+</head>
+<body>
+
+  <!-- 頂部狀態列 -->
+  <header class="hmi-header">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </div>
+      <div>
+        <h1>冷凍庫故障診斷與排除模擬器</h1>
+        <div class="sub">WALK-IN FREEZER / COLD ROOM · SCADA/HMI DIAGNOSTIC TRAINER</div>
+      </div>
+    </div>
+
+    <div class="header-meta">
+      <div class="status-pill"><span class="led green" id="hdrLed"></span><span id="hdrStateText" style="color:var(--c-green)">正常運轉</span></div>
+      <div class="status-pill">冷媒: <span style="color:var(--c-cyan)">R404A</span></div>
+      <div class="status-pill"><span class="led cyan" id="defrostLed"></span><span id="defrostText">製冷模式</span></div>
+      <button class="btn defrost" onclick="toggleManualDefrost()">🔥 手動除霜</button>
+      <button class="btn rand" onclick="injectRandomFault()">🎲 隨機注入故障</button>
+      <button class="btn reset" onclick="cmdReset()">↺ 系統復歸 RESET</button>
+    </div>
+  </header>
+
+  <!-- 主版面 -->
+  <main class="main-grid">
+    <!-- 左欄：KPI + SVG + 情境選擇 -->
+    <section class="panel">
+      <div class="panel-header">
+        <span>即時製冷循環監控與冷凍庫 P&amp;ID 系統圖</span>
+        <span class="mono-tag" id="headerCodeTag">STATUS: NORMAL</span>
+      </div>
+
+      <!-- 警報橫幅 -->
+      <div class="alarm-banner" id="alarmBanner">
+        <div><strong id="bannerCode">E00</strong>：<span id="bannerMsg">無異常</span></div>
+        <span class="led red"></span>
+      </div>
+
+      <!-- 8 項即時 KPI 數位儀表板 -->
+      <div class="kpi-grid">
+        <div class="kpi-card" id="cardRoomT">
+          <div class="kpi-label"><span>庫內溫度</span><span>設定 -18.0°C</span></div>
+          <div class="kpi-val"><span id="valRoomT">-18.0</span><span class="kpi-unit">°C</span></div>
+          <div class="kpi-sub">警示: &gt; -12.0 °C</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barRoomT" style="width:25%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardCoilT">
+          <div class="kpi-label"><span>蒸發器線圈溫度</span><span>正常 -25.0°C</span></div>
+          <div class="kpi-val"><span id="valCoilT">-25.0</span><span class="kpi-unit">°C</span></div>
+          <div class="kpi-sub">除霜終止: +10.0 °C</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barCoilT" style="width:28%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardHp">
+          <div class="kpi-label"><span>高壓壓力 HP</span><span>R404A</span></div>
+          <div class="kpi-val"><span id="valHp">15.5</span><span class="kpi-unit">bar</span></div>
+          <div class="kpi-sub" id="subHpPsi">225 psi (正常 14~17)</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barHp" style="width:60%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardLp">
+          <div class="kpi-label"><span>低壓壓力 LP</span><span>R404A</span></div>
+          <div class="kpi-val"><span id="valLp">1.8</span><span class="kpi-unit">bar</span></div>
+          <div class="kpi-sub" id="subLpPsi">26 psi (正常 1.5~2.2)</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barLp" style="width:55%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardDisT">
+          <div class="kpi-label"><span>排氣溫度</span><span>上限 105°C</span></div>
+          <div class="kpi-val"><span id="valDisT">78</span><span class="kpi-unit">°C</span></div>
+          <div class="kpi-sub">正常 65~90 °C</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barDisT" style="width:58%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardAmp">
+          <div class="kpi-label"><span>壓縮機電流</span><span>額定 8.5 A</span></div>
+          <div class="kpi-val"><span id="valAmp">8.5</span><span class="kpi-unit">A</span></div>
+          <div class="kpi-sub">三相 220V / 3.0 HP</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barAmp" style="width:62%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardSh">
+          <div class="kpi-label"><span>過熱度 Superheat</span><span>正常 5~8 K</span></div>
+          <div class="kpi-val"><span id="valSh">6.0</span><span class="kpi-unit">K</span></div>
+          <div class="kpi-sub">過高=缺冷媒 / 過低=液壓縮</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barSh" style="width:30%"></div></div>
+        </div>
+
+        <div class="kpi-card" id="cardCode">
+          <div class="kpi-label"><span>系統故障代碼</span><span>Error Code</span></div>
+          <div class="kpi-val" id="valCode" style="color:var(--c-green); font-size:1.15rem;">NORMAL</div>
+          <div class="kpi-sub" id="subCodeName">無異常警報</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="barCode" style="width:100%; background:var(--c-green)"></div></div>
+        </div>
+      </div>
+
+      <!-- 精緻動態 SVG 冷凍庫製冷循環與電控系統圖 -->
+      <div class="svg-stage">
+        <svg viewBox="0 0 940 370" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="coldGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#101c31" stroke-width="1"/>
+            </pattern>
+          </defs>
+          <rect width="940" height="370" fill="url(#coldGrid)" rx="8"/>
+
+          <!-- 左側區域：低溫冷凍庫庫體 -->
+          <rect x="20" y="20" width="380" height="328" rx="12" fill="rgba(56, 189, 248, 0.05)" stroke="#2563eb" stroke-width="3"/>
+          <rect x="28" y="28" width="364" height="312" rx="8" fill="rgba(12, 24, 44, 0.6)" stroke="#1e3a5f" stroke-dasharray="6 4"/>
+          <text x="42" y="50" fill="#7dd3fc" font-size="11" font-weight="bold" font-family="monospace">COLD ROOM 低溫冷凍庫 (-18°C)</text>
+
+          <!-- 庫門與密封條（右側牆面） -->
+          <g class="comp-node" onclick="selectComp('door')">
+            <rect id="node-door" x="386" y="195" width="22" height="118" rx="4" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/>
+            <line x1="397" y1="205" x2="397" y2="303" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 4"/>
+            <!-- 漏冷紅光提醒 -->
+            <rect id="doorLeakGlow" x="372" y="192" width="16" height="124" rx="4" fill="rgba(239, 68, 68, 0.5)" style="display:none"/>
+            <text x="352" y="326" text-anchor="middle" fill="#93c5fd" font-size="9" font-weight="bold">庫門/封條</text>
+          </g>
+
+          <!-- 蒸發器冷風機組 -->
+          <g class="comp-node" onclick="selectComp('evap')">
+            <rect id="node-evap" x="70" y="82" width="220" height="96" rx="8" fill="#13243b" stroke="#38bdf8" stroke-width="2"/>
+            <!-- 蒸發器盤管 -->
+            <path d="M 88 100 L 222 100 M 88 118 L 222 118 M 88 136 L 222 136 M 88 154 L 222 154" stroke="#7dd3fc" stroke-width="3" stroke-linecap="round"/>
+            <!-- 除霜電熱管 -->
+            <path id="defrostHeater" d="M 92 166 L 218 166" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+            <!-- 蒸發器風扇 -->
+            <g class="comp-node" onclick="event.stopPropagation(); selectComp('evapFan')">
+              <circle id="node-evapFan" cx="185" cy="128" r="24" fill="rgba(15, 23, 42, 0.85)" stroke="#22d3ee" stroke-width="2"/>
+              <g id="evapFanSpin" class="spin-evap-fan">
+                <circle cx="185" cy="128" r="5" fill="#22d3ee"/>
+                <path d="M 185 107 L 191 122 L 179 122 Z" fill="#94a3b8"/>
+                <path d="M 185 149 L 191 134 L 179 134 Z" fill="#94a3b8"/>
+                <path d="M 164 128 L 179 122 L 179 134 Z" fill="#94a3b8"/>
+                <path d="M 206 128 L 191 122 L 191 134 Z" fill="#94a3b8"/>
+              </g>
+            </g>
+            <!-- 結霜冰晶覆蓋層 -->
+            <g id="frostOverlay" style="display:none">
+              <rect x="74" y="86" width="212" height="88" rx="6" fill="rgba(224, 242, 254, 0.38)" stroke="#e0f2fe" stroke-width="2" stroke-dasharray="5 3"/>
+              <text x="180" y="135" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="bold">❄ 嚴重結霜 / 結冰 ❄</text>
+            </g>
+            <text x="180" y="74" text-anchor="middle" fill="#bae6fd" font-size="10" font-weight="bold">冷風機蒸發器 &amp; 除霜電熱管</text>
+
+            <!-- 冷風粒子 -->
+            <g id="coldWindGroup">
+              <path class="cool-wind" d="M 294 102 L 318 102" stroke="#7dd3fc" stroke-width="2.5" stroke-linecap="round" style="animation-delay:0s"/>
+              <path class="cool-wind" d="M 294 124 L 326 124" stroke="#22d3ee" stroke-width="2.5" stroke-linecap="round" style="animation-delay:0.35s"/>
+              <path class="cool-wind" d="M 294 146 L 318 146" stroke="#7dd3fc" stroke-width="2.5" stroke-linecap="round" style="animation-delay:0.7s"/>
+            </g>
+          </g>
+
+          <!-- 排水盤與排水管 -->
+          <g class="comp-node" onclick="selectComp('drain')">
+            <rect id="node-drain" x="78" y="182" width="204" height="14" rx="3" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+            <path d="M 110 196 L 110 276 L 56 276" fill="none" stroke="#64748b" stroke-width="7" stroke-linejoin="round"/>
+            <!-- 排水管結冰阻塞特效 -->
+            <g id="drainIceGroup" style="display:none">
+              <rect x="96" y="200" width="28" height="44" rx="6" fill="rgba(186, 230, 253, 0.78)" stroke="#e0f2fe" stroke-width="1.5"/>
+              <text x="166" y="226" fill="#bae6fd" font-size="10" font-weight="bold">❄ 排水管結冰溢水</text>
+            </g>
+            <text x="115" y="294" text-anchor="middle" fill="#64748b" font-size="9">排水管 Drain</text>
+          </g>
+
+          <!-- 右側區域：室外冷凝機組與電控箱 -->
+          <rect x="440" y="20" width="480" height="328" rx="12" fill="rgba(244, 63, 94, 0.04)" stroke="#4c2334" stroke-dasharray="6 4"/>
+          <text x="456" y="44" fill="#fda4af" font-size="11" font-weight="bold" font-family="monospace">CONDENSING UNIT 室外冷凝機組 &amp; 電控箱</text>
+
+          <!-- 冷媒管路：低壓吸氣管 (冰藍色) 蒸發器 -> 壓縮機 -->
+          <path id="pipeLp" class="pipe-flow" d="M 290 96 L 420 96 L 420 228 L 505 228" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linejoin="round"/>
+          <!-- 冷媒管路：高壓排氣管 (紅色) 壓縮機 -> 冷凝器 -->
+          <path id="pipeHpGas" class="pipe-flow" d="M 590 218 L 620 218 L 620 136 L 650 136" fill="none" stroke="#fb7185" stroke-width="6" stroke-linejoin="round"/>
+          <!-- 冷媒管路：高壓液管 (橘紅色) 冷凝器 -> 儲液桶 -> 乾燥過濾器 -> 視液鏡 -> 電磁閥 -> TXV -> 蒸發器 -->
+          <path id="pipeHpLiq" class="pipe-flow" d="M 820 136 L 855 136 L 855 245 L 725 245" fill="none" stroke="#f97316" stroke-width="5" stroke-linejoin="round"/>
+          <path id="pipeLiqMid" class="pipe-flow" d="M 655 278 L 580 278 L 430 278 L 430 162 L 290 162" fill="none" stroke="#f97316" stroke-width="5" stroke-linejoin="round"/>
+
+          <!-- 壓縮機 -->
+          <g class="comp-node" onclick="selectComp('comp')">
+            <rect id="node-comp" x="505" y="190" width="88" height="72" rx="20" fill="#23192d" stroke="#fb7185" stroke-width="2.5"/>
+            <text x="549" y="220" text-anchor="middle" fill="#ffe4e6" font-size="11" font-weight="bold">壓縮機</text>
+            <text id="svgCompAmp" x="549" y="236" text-anchor="middle" fill="#fb7185" font-size="9" font-family="monospace">8.5A / 78°C</text>
+            <text x="549" y="250" text-anchor="middle" fill="#fda4af" font-size="8" font-family="monospace">3.0 HP</text>
+          </g>
+
+          <!-- 冷凝器排管與散熱風扇 -->
+          <g class="comp-node" onclick="selectComp('cond')">
+            <rect id="node-cond" x="650" y="76" width="170" height="118" rx="10" fill="#1e1928" stroke="#f97316" stroke-width="2"/>
+            <g id="condFanSpin" class="spin-cond-fan">
+              <circle cx="735" cy="136" r="10" fill="#f97316"/>
+              <path d="M 735 94 L 744 126 L 726 126 Z" fill="#94a3b8"/>
+              <path d="M 735 178 L 744 146 L 726 146 Z" fill="#94a3b8"/>
+              <path d="M 693 136 L 725 127 L 725 145 Z" fill="#94a3b8"/>
+              <path d="M 777 136 L 745 127 L 745 145 Z" fill="#94a3b8"/>
+            </g>
+            <text x="735" y="68" text-anchor="middle" fill="#fed7aa" font-size="10" font-weight="bold">冷凝器 &amp; 散熱風扇</text>
+          </g>
+
+          <!-- 儲液桶 Receiver -->
+          <g class="comp-node" onclick="selectComp('receiver')">
+            <rect id="node-receiver" x="660" y="218" width="65" height="48" rx="10" fill="#1b263b" stroke="#f97316" stroke-width="2"/>
+            <text x="692" y="242" text-anchor="middle" fill="#fed7aa" font-size="9" font-weight="bold">儲液桶</text>
+            <text x="692" y="255" text-anchor="middle" fill="#fdba74" font-size="8" font-family="monospace">RCVR</text>
+          </g>
+
+          <!-- 乾燥過濾器 Filter Drier -->
+          <g class="comp-node" onclick="selectComp('drier')">
+            <rect id="node-drier" x="592" y="262" width="64" height="30" rx="12" fill="#1f2937" stroke="#fbbf24" stroke-width="2"/>
+            <text x="624" y="281" text-anchor="middle" fill="#fde68a" font-size="8.5" font-weight="bold">乾燥過濾器</text>
+          </g>
+
+          <!-- 視液鏡 Sight Glass (含動態氣泡) -->
+          <g class="comp-node" onclick="selectComp('sight')">
+            <circle id="node-sight" cx="535" cy="278" r="14" fill="#0f2942" stroke="#22d3ee" stroke-width="2"/>
+            <g id="sightBubbles" style="display:none">
+              <circle class="bubble" cx="531" cy="280" r="2.5" fill="#e0f2fe" style="animation-delay:0s"/>
+              <circle class="bubble" cx="539" cy="278" r="2"   fill="#bae6fd" style="animation-delay:0.4s"/>
+              <circle class="bubble" cx="535" cy="282" r="2.2" fill="#ffffff" style="animation-delay:0.75s"/>
+            </g>
+            <text x="535" y="305" text-anchor="middle" fill="#7dd3fc" font-size="8.5" font-weight="bold">視液鏡</text>
+          </g>
+
+          <!-- TXV 熱力膨脹閥 -->
+          <g class="comp-node" onclick="selectComp('txv')">
+            <rect id="node-txv" x="458" y="260" width="44" height="34" rx="6" fill="#1f2937" stroke="#f59e0b" stroke-width="2"/>
+            <polygon points="468,270 480,277 468,284" fill="#fbbf24"/>
+            <polygon points="492,270 480,277 492,284" fill="#fbbf24"/>
+            <text x="480" y="306" text-anchor="middle" fill="#fde68a" font-size="8.5" font-weight="bold">TXV膨脹閥</text>
+          </g>
+
+          <!-- 電控箱 (溫控器 / 接觸器 / HP-LP 開關) -->
+          <g class="comp-node" onclick="selectComp('ctrl')">
+            <rect id="node-ctrl" x="772" y="218" width="128" height="106" rx="8" fill="#111e33" stroke="#a855f7" stroke-width="2"/>
+            <text x="836" y="236" text-anchor="middle" fill="#e9d5ff" font-size="10" font-weight="bold">電控箱 CONTROL</text>
+            <rect x="786" y="246" width="100" height="28" rx="4" fill="#070d18" stroke="#c084fc"/>
+            <text id="svgCtrlTemp" x="836" y="264" text-anchor="middle" fill="#4ade80" font-size="12" font-family="monospace" font-weight="bold">-18.0 °C</text>
+            <text x="836" y="292" text-anchor="middle" fill="#94a3b8" font-size="8.5">HP/LP Switch</text>
+            <text x="836" y="308" text-anchor="middle" fill="#94a3b8" font-size="8.5">接觸器 / 過載保護</text>
+          </g>
+        </svg>
+
+        <div class="comp-detail-bar" id="compDetailBar">
+          <span>💡 點擊上方 SVG 圖中任一設備（壓縮機、冷凝器、儲液桶、乾燥過濾器、視液鏡、TXV膨脹閥、蒸發器、風扇、排水盤、庫門、電控箱）即可檢視正常參數與檢查重點。</span>
+        </div>
+      </div>
+
+      <!-- 故障情境選擇器 -->
+      <div>
+        <div class="panel-header" style="margin-bottom:8px;">
+          <span>故障情境選擇器 (NORMAL + 8 種真實冷凍庫故障)</span>
+        </div>
+        <div class="scenario-grid" id="scenarioGrid"></div>
+      </div>
+    </section>
+
+    <!-- 右欄：三步驟互動式診斷精靈 -->
+    <section class="panel">
+      <div class="panel-header">
+        <span>三步驟互動式診斷與排除精靈</span>
+        <span class="timer-badge" id="timerBadge">排故耗時: 00:00</span>
+      </div>
+
+      <div class="wizard-box" id="wizardBox">
+        <div style="text-align:center; padding:52px 16px; color:var(--text-muted); font-size:0.9rem;">
+          ✅ 目前冷凍庫處於 <strong>正常製冷運轉</strong> 狀態（庫溫 -18.0°C）。<br><br>
+          請從左側選擇任一<strong>「故障情境」</strong>，或點擊右上角<strong>「🎲 隨機注入故障」</strong>開始實戰診斷。
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部事件紀錄日誌 -->
+  <section class="panel log-panel">
+    <div class="panel-header">
+      <span>系統事件紀錄日誌 (Event Log)</span>
+      <button class="btn-sm" onclick="clearLog()">清除紀錄</button>
+    </div>
+    <div class="log-box" id="logBox"></div>
+  </section>
+
+  <script>
+    /* =========================================================
+       設備正常運轉參數與檢查重點
+       ========================================================= */
+    const COMP_INFO = {
+      evap:     '冷風機蒸發器：正常線圈溫度約 -25°C，若結霜過厚或除霜失敗會嚴重阻擋風量導致庫溫回升。',
+      evapFan:  '蒸發器風扇：維持冷風循環吹過盤管；馬達停轉會造成蒸發器結滿厚冰且冷風粒子消失。',
+      drain:    '排水盤與排水管：除霜水須順暢排出庫外；排水加熱線故障將導致排水管結冰溢水。',
+      door:     '冷凍庫門與密封條：門縫漏冷會湧入大量濕熱空氣，使結霜加速且壓縮機長時間不停機。',
+      comp:     '壓縮機 (3.0 HP / R404A)：正常排氣溫度 65~90°C、運轉電流 8.5A；排氣過高多為散熱不良或缺冷媒。',
+      cond:     '冷凝器與散熱風扇：正常高壓 15.5 bar (225 psi)；積塵髒堵會觸發 E02-HP 高壓跳脫。',
+      receiver: '儲液桶 (Receiver)：穩定供應液態冷媒至膨脹閥，減少壓力波動。',
+      drier:    '乾燥過濾器：吸收系統水分與雜質；若前後溫差大且出口結霜即代表堵塞。',
+      sight:    '視液鏡 (Sight Glass)：正常運轉應為滿液無氣泡；出現大量連續氣泡代表冷媒不足或前段節流。',
+      txv:      'TXV 熱力膨脹閥：維持過熱度 5~8 K；感溫包失靈或冰堵會造成 LP 偏低甚至抽真空。',
+      ctrl:     '電控箱：整合溫控器、除霜定時、接觸器與高低壓保護開關（HP/LP Switch）。'
+    };
+
+    /* =========================================================
+       量測項目與排除動作清單
+       ========================================================= */
+    const MEASURE_LIST = [
+      { key: 'sightSh', label: '查看視液鏡狀態與過熱度' },
+      { key: 'condDt',  label: '量測冷凝器進出風溫差' },
+      { key: 'frost',   label: '檢查蒸發器霜層厚度與風量' },
+      { key: 'defrost', label: '量測除霜電熱管電阻/電流與排水' }
+    ];
+
+    const REPAIR_LIST = [
+      { key: 'force_defrost', label: '強制除霜並更換除霜溫控器' },
+      { key: 'leak_charge',   label: '檢漏補焊後抽真空充填 R404A' },
+      { key: 'clean_cond',    label: '高壓清洗冷凝器鰭片與風扇' },
+      { key: 'replace_txv',   label: '更換 TXV 膨脹閥與調整過熱度' },
+      { key: 'replace_fan',   label: '更換故障蒸發器風扇馬達' },
+      { key: 'fix_door',      label: '關閉庫門並更換老化門封條' },
+      { key: 'replace_drier', label: '更換乾燥過濾器並抽真空' },
+      { key: 'thaw_drain',    label: '疏通排水管冰塞並修復加熱線' }
+    ];
+
+    /* =========================================================
+       基準正常數據與 8 種常見故障情境
+       ========================================================= */
+    const NORMAL_DATA = {
+      roomT: -18.0, coilT: -25.0, hp: 15.5, lp: 1.8, disT: 78, amp: 8.5, sh: 6.0,
+      code: 'NORMAL', codeName: '無異常警報'
+    };
+
+    const SCENARIOS = [
+      { id: 'normal', code: 'NORMAL', short: '正常運轉 (-18°C)', isNormal: true },
+      {
+        id: 'e01', code: 'E01-DEF', short: '蒸發器嚴重結霜 / 除霜失敗',
+        title: '蒸發器嚴重結霜 / 除霜電熱管或溫控失效',
+        severity: 'warn', faultNode: 'node-evap', faultClass: 'fault-ring-amber',
+        frost: true, evapFanStop: false, condFanStop: false, bubbles: false, drainIce: false, doorLeak: false, compStop: false,
+        metrics: { roomT: -6.2, coilT: -28.0, hp: 14.8, lp: 1.1, disT: 74, amp: 7.8, sh: 4.5, code: 'E01-DEF', codeName: '除霜異常/結霜' },
+        measures: {
+          sightSh: '視液鏡滿液無氣泡，過熱度 4.5 K 略低',
+          condDt:  '冷凝器進出風溫差 9°C 正常',
+          frost:   '蒸發器翅片被厚達 15mm 白霜完全堵死，出風風量極弱',
+          defrost: '量測除霜溫控器開路未導通，電熱管電流為 0 A（除霜失敗）'
+        },
+        options: [
+          '除霜溫控器或電熱管失效導致蒸發器嚴重結霜阻塞風量',
+          '冷媒嚴重洩漏不足',
+          '冷凝器散熱不良'
+        ],
+        correctOpt: 0, correctAct: 'force_defrost',
+        fixNote: '已執行手動強制除霜融冰並更換除霜溫控器，庫溫恢復下降。'
+      },
+      {
+        id: 'e02', code: 'E02-LP', short: '冷媒洩漏不足 (視液鏡氣泡)',
+        title: '冷媒洩漏不足 (R404A 欠量 / 過熱度飆高)',
+        severity: 'danger', faultNode: 'node-sight', faultClass: 'fault-ring-red',
+        frost: false, evapFanStop: false, condFanStop: false, bubbles: true, drainIce: false, doorLeak: false, compStop: false,
+        metrics: { roomT: -9.5, coilT: -16.0, hp: 12.2, lp: 0.6, disT: 98, amp: 6.2, sh: 18.0, code: 'E02-LP', codeName: '冷媒不足/低壓' },
+        measures: {
+          sightSh: '視液鏡出現大量連續氣泡！過熱度飆高至 18.0 K（嚴重缺冷媒）',
+          condDt:  '冷凝器進出風溫差偏小僅 4°C',
+          frost:   '蒸發器僅入口段微結霜，後半段無冷感',
+          defrost: '除霜電熱管阻值正常，排水暢通'
+        },
+        options: [
+          'R404A 冷媒洩漏不足，造成低壓偏低與過熱度飆高',
+          '蒸發器風扇馬達燒毀',
+          '排水管結冰堵塞'
+        ],
+        correctOpt: 0, correctAct: 'leak_charge',
+        fixNote: '已完成管路測漏補焊、抽真空並定量充填 R404A 冷媒，視液鏡氣泡消失。'
+      },
+      {
+        id: 'e03', code: 'E03-HP', short: '冷凝器散熱不良 / 積塵',
+        title: '冷凝器散熱不良 / 積塵髒堵 (高壓跳脫)',
+        severity: 'danger', faultNode: 'node-cond', faultClass: 'fault-ring-red',
+        frost: false, evapFanStop: false, condFanStop: true, bubbles: false, drainIce: false, doorLeak: false, compStop: true,
+        metrics: { roomT: -8.0, coilT: -14.5, hp: 24.5, lp: 2.3, disT: 108, amp: 12.4, sh: 7.2, code: 'E03-HP', codeName: '高壓保護跳脫' },
+        measures: {
+          sightSh: '視液鏡無明顯氣泡',
+          condDt:  '冷凝器鰭片被厚塵完全堵塞，散熱風扇未轉動，高壓飆升至 24.5 bar 跳脫',
+          frost:   '蒸發器無異常厚霜',
+          defrost: '除霜系統與排水管正常'
+        },
+        options: [
+          '冷凍庫門未關緊',
+          '冷凝器嚴重積塵或散熱風扇故障，導致高壓飆高保護跳脫',
+          '乾燥過濾器堵塞'
+        ],
+        correctOpt: 1, correctAct: 'clean_cond',
+        fixNote: '已高壓清洗冷凝器鰭片並修復散熱風扇，高壓壓力回穩至 15.5 bar。'
+      },
+      {
+        id: 'e04', code: 'E04-TXV', short: 'TXV 膨脹閥失靈或堵塞',
+        title: '膨脹閥 TXV 感溫包失靈或冰堵 (抽真空)',
+        severity: 'danger', faultNode: 'node-txv', faultClass: 'fault-ring-red',
+        frost: false, evapFanStop: false, condFanStop: false, bubbles: false, drainIce: false, doorLeak: false, compStop: false,
+        metrics: { roomT: -7.5, coilT: -19.0, hp: 16.4, lp: 0.2, disT: 95, amp: 5.8, sh: 21.5, code: 'E04-TXV', codeName: 'TXV 節流異常' },
+        measures: {
+          sightSh: '視液鏡滿液無氣泡，但過熱度高達 21.5 K（冷媒無法進入蒸發器）',
+          condDt:  '冷凝器進出風溫差正常',
+          frost:   '結霜僅出現在 TXV 閥口處，蒸發器本體完全無霜',
+          defrost: '除霜系統正常'
+        },
+        options: [
+          '膨脹閥 TXV 感溫包失靈或閥口堵塞，導致 LP 幾乎抽真空',
+          '蒸發器風扇停轉',
+          '冷媒充填過量'
+        ],
+        correctOpt: 0, correctAct: 'replace_txv',
+        fixNote: '已更換 TXV 熱力膨脹閥並重新校正過熱度至 6.0 K。'
+      },
+      {
+        id: 'e05', code: 'E05-FAN', short: '蒸發器風扇馬達故障停轉',
+        title: '蒸發器風扇馬達故障停轉 (冷風中斷)',
+        severity: 'danger', faultNode: 'node-evapFan', faultClass: 'fault-ring-red',
+        frost: true, evapFanStop: true, condFanStop: false, bubbles: false, drainIce: false, doorLeak: false, compStop: false,
+        metrics: { roomT: -4.8, coilT: -31.0, hp: 14.2, lp: 0.9, disT: 72, amp: 7.4, sh: 3.2, code: 'E05-FAN', codeName: '蒸發風扇停轉' },
+        measures: {
+          sightSh: '視液鏡無氣泡，過熱度偏低僅 3.2 K',
+          condDt:  '冷凝器正常運轉',
+          frost:   '蒸發器風扇完全停止不轉（無冷風吹出），線圈低至 -31°C 且結滿厚冰',
+          defrost: '除霜電熱管正常'
+        },
+        options: [
+          '冷凝器積塵散熱不良',
+          '蒸發器風扇馬達燒毀或卡滯停轉，造成庫內無冷風循環且盤管結冰',
+          '庫門密封條老化'
+        ],
+        correctOpt: 1, correctAct: 'replace_fan',
+        fixNote: '已更換故障的蒸發器風扇馬達並完成除霜，冷風循環恢復正常。'
+      },
+      {
+        id: 'e06', code: 'E06-DOR', short: '庫門未關緊 / 門封條漏冷',
+        title: '庫門未關緊 / 門封條老化漏冷 (濕氣湧入)',
+        severity: 'warn', faultNode: 'node-door', faultClass: 'fault-ring-amber',
+        frost: true, evapFanStop: false, condFanStop: false, bubbles: false, drainIce: false, doorLeak: true, compStop: false,
+        metrics: { roomT: -5.5, coilT: -22.5, hp: 16.8, lp: 2.4, disT: 88, amp: 9.6, sh: 9.5, code: 'E06-DOR', codeName: '庫門漏冷警報' },
+        measures: {
+          sightSh: '視液鏡正常滿液，系統壓力皆正常偏高（高熱負荷）',
+          condDt:  '冷凝器散熱正常，但壓縮機連續不停機運轉',
+          frost:   '蒸發器結霜速度異常加速，且庫門周圍出現明顯冷凝水與熱氣湧入',
+          defrost: '排水管正常'
+        },
+        options: [
+          '冷媒洩漏不足',
+          '庫門未關緊或門封條老化漏冷，導致高濕熱氣湧入與壓縮機不停機',
+          '乾燥過濾器堵塞'
+        ],
+        correctOpt: 1, correctAct: 'fix_door',
+        fixNote: '已關閉庫門並更換老化破損的磁吸門封條，漏冷警報解除。'
+      },
+      {
+        id: 'e07', code: 'E07-DRI', short: '乾燥過濾器堵塞 (溫差大)',
+        title: '乾燥過濾器堵塞 (後端結霜、LP下降)',
+        severity: 'warn', faultNode: 'node-drier', faultClass: 'fault-ring-amber',
+        frost: false, evapFanStop: false, condFanStop: false, bubbles: true, drainIce: false, doorLeak: false, compStop: false,
+        metrics: { roomT: -10.2, coilT: -17.5, hp: 16.2, lp: 0.8, disT: 92, amp: 7.0, sh: 14.2, code: 'E07-DRI', codeName: '乾燥器堵塞' },
+        measures: {
+          sightSh: '視液鏡位於過濾器後端出現閃發氣泡，過熱度 14.2 K',
+          condDt:  '乾燥過濾器入口溫熱，但出口結霜溫差大（典型內部堵塞壓降）',
+          frost:   '蒸發器製冷量銳減',
+          defrost: '除霜系統正常'
+        },
+        options: [
+          '乾燥過濾器堵塞，導致液管節流壓降過大與製冷量銳減',
+          '除霜電熱管斷路',
+          '排水管結冰'
+        ],
+        correctOpt: 0, correctAct: 'replace_drier',
+        fixNote: '已更換全新的乾燥過濾器並抽真空重新運轉，前後溫差恢復正常。'
+      },
+      {
+        id: 'e08', code: 'E08-DRN', short: '排水管結冰堵塞 (溢水結冰)',
+        title: '排水管結冰堵塞 (排水盤溢水、底部結冰)',
+        severity: 'warn', faultNode: 'node-drain', faultClass: 'fault-ring-amber',
+        frost: false, evapFanStop: false, condFanStop: false, bubbles: false, drainIce: true, doorLeak: false, compStop: false,
+        metrics: { roomT: -16.5, coilT: -24.2, hp: 15.6, lp: 1.7, disT: 79, amp: 8.6, sh: 6.4, code: 'E08-DRN', codeName: '排水結冰溢水' },
+        measures: {
+          sightSh: '視液鏡滿液無氣泡，過熱度 6.4 K 正常',
+          condDt:  '冷凝器與冷媒壓力皆正常',
+          frost:   '排水盤底部厚冰溢滿，有風扇捲冰異音風險',
+          defrost: '排水管內部完全結冰堵塞，排水加熱線斷線無電流'
+        },
+        options: [
+          '冷媒洩漏不足',
+          '排水管結冰堵塞與排水加熱線故障，導致排水盤溢水結冰',
+          '冷凝器散熱風扇故障'
+        ],
+        correctOpt: 1, correctAct: 'thaw_drain',
+        fixNote: '已融冰疏通排水管並更換損壞的排水伴熱加熱線。'
+      }
+    ];
+
+    /* =========================================================
+       系統狀態管理
+       ========================================================= */
+    let state = {
+      activeId: 'normal',
+      defrostMode: false,
+      metrics: { ...NORMAL_DATA },
+      measured: {},
+      diagnosed: false,
+      wrongOpt: null,
+      repaired: false,
+      wrongAct: false,
+      elapsedSec: 0,
+      timerHandle: null
+    };
+
+    function initScenarioButtons() {
+      const grid = document.getElementById('scenarioGrid');
+      grid.innerHTML = SCENARIOS.map(s => `
+        <button class="sc-btn" id="scbtn-${s.id}" onclick="selectScenario('${s.id}')">
+          <span class="code">${s.code}</span><br>${s.short}
+        </button>
+      `).join('');
+    }
+
+    function addLog(msg, type = 'info') {
+      const box = document.getElementById('logBox');
+      const time = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+      const el = document.createElement('div');
+      el.className = `log-line ${type}`;
+      el.textContent = `[${time}] ${msg}`;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearLog() {
+      document.getElementById('logBox').innerHTML = '';
+      addLog('事件紀錄日誌已清除。', 'info');
+    }
+
+    function startTimer() {
+      stopTimer();
+      state.elapsedSec = 0;
+      updateTimerText();
+      state.timerHandle = setInterval(() => {
+        state.elapsedSec++;
+        updateTimerText();
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (state.timerHandle) {
+        clearInterval(state.timerHandle);
+        state.timerHandle = null;
+      }
+    }
+
+    function updateTimerText() {
+      const m = String(Math.floor(state.elapsedSec / 60)).padStart(2, '0');
+      const s = String(state.elapsedSec % 60).padStart(2, '0');
+      document.getElementById('timerBadge').textContent = `排故耗時: ${m}:${s}`;
+    }
+
+    function selectComp(key) {
+      document.getElementById('compDetailBar').innerHTML = `<span>🔍 <strong>設備檢查重點：</strong>${COMP_INFO[key]}</span>`;
+      addLog(`檢視元件參數說明：${key}`, 'info');
+    }
+
+    function toggleManualDefrost() {
+      state.defrostMode = !state.defrostMode;
+      addLog(`除霜模式已切換為：${state.defrostMode ? '除霜加熱中 (DEFROST)' : '正常製冷 (COOLING)'}`, 'warn');
+      updateUI();
+    }
+
+    function selectScenario(id) {
+      const sc = SCENARIOS.find(x => x.id === id);
+      if (!sc) return;
+      if (sc.isNormal) { cmdReset(true); return; }
+
+      state.activeId = id;
+      state.defrostMode = false;
+      state.metrics = { ...sc.metrics };
+      state.measured = {};
+      state.diagnosed = false;
+      state.wrongOpt = null;
+      state.repaired = false;
+      state.wrongAct = false;
+
+      startTimer();
+      addLog(`【故障注入】${sc.code} - ${sc.title}`, 'err');
+      renderWizard();
+      updateUI();
+    }
+
+    function injectRandomFault() {
+      const list = SCENARIOS.filter(s => !s.isNormal);
+      const pick = list[Math.floor(Math.random() * list.length)];
+      selectScenario(pick.id);
+    }
+
+    function doMeasure(key) {
+      state.measured[key] = true;
+      const item = MEASURE_LIST.find(m => m.key === key);
+      addLog(`現場量測完成：${item.label}`, 'info');
+      renderWizard();
+    }
+
+    function chooseOption(idx) {
+      const sc = SCENARIOS.find(x => x.id === state.activeId);
+      if (!sc || sc.isNormal || state.diagnosed) return;
+      if (idx === sc.correctOpt) {
+        state.diagnosed = true;
+        state.wrongOpt = null;
+        addLog('根本原因判斷正確！請執行 Step 3 的排除處置。', 'ok');
+      } else {
+        state.wrongOpt = idx;
+        addLog('判斷錯誤，請再比對 Step 1 量測數值回饋！', 'warn');
+      }
+      renderWizard();
+    }
+
+    function doRepair(actKey) {
+      const sc = SCENARIOS.find(x => x.id === state.activeId);
+      if (!sc || sc.isNormal || !state.diagnosed || state.repaired) return;
+      if (actKey === sc.correctAct) {
+        state.repaired = true;
+        state.wrongAct = false;
+        stopTimer();
+        state.metrics = { ...NORMAL_DATA };
+        addLog(`排除成功（耗時 ${state.elapsedSec} 秒）：${sc.fixNote}`, 'ok');
+        updateUI();
+      } else {
+        state.wrongAct = true;
+        addLog('處置動作不對應目前故障根因，請重新確認！', 'warn');
+      }
+      renderWizard();
+    }
+
+    function cmdReset(silent = false) {
+      stopTimer();
+      state.activeId = 'normal';
+      state.defrostMode = false;
+      state.metrics = { ...NORMAL_DATA };
+      state.measured = {};
+      state.diagnosed = false;
+      state.wrongOpt = null;
+      state.repaired = false;
+      state.wrongAct = false;
+      state.elapsedSec = 0;
+      updateTimerText();
+      if (!silent) addLog('已執行 RESET 系統復歸，冷凍庫恢復 -18.0°C 正常運轉。', 'ok');
+      renderWizard();
+      updateUI();
+    }
+
+    function renderWizard() {
+      const box = document.getElementById('wizardBox');
+      const sc = SCENARIOS.find(x => x.id === state.activeId);
+      if (!sc || sc.isNormal) {
+        box.innerHTML = `<div style="text-align:center; padding:52px 16px; color:var(--text-muted); font-size:0.9rem;">
+          ✅ 目前冷凍庫處於 <strong>正常製冷運轉</strong> 狀態（庫溫 -18.0°C）。<br><br>
+          請從左側選擇任一<strong>「故障情境」</strong>，或點擊右上角<strong>「🎲 隨機注入故障」</strong>開始實戰診斷。
+        </div>`;
+        return;
+      }
+
+      const measureHtml = MEASURE_LIST.map(m => {
+        const done = !!state.measured[m.key];
+        return `
+          <div class="measure-item ${done ? 'done' : ''}">
+            <div class="measure-top">
+              <span>${m.label}</span>
+              <button class="btn-sm" ${done ? 'disabled' : ''} onclick="doMeasure('${m.key}')">${done ? '✔ 已量測' : '點擊量測'}</button>
+            </div>
+            ${done ? `<div class="measure-val">➜ ${sc.measures[m.key]}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      const optHtml = sc.options.map((opt, idx) => {
+        let cls = 'option-card';
+        if (state.diagnosed && idx === sc.correctOpt) cls += ' correct';
+        else if (state.wrongOpt === idx) cls += ' wrong';
+        return `<div class="${cls}" onclick="chooseOption(${idx})">${String.fromCharCode(65 + idx)}. ${opt}</div>`;
+      }).join('');
+
+      const actHtml = REPAIR_LIST.map(a => {
+        const isFixed = state.repaired && a.key === sc.correctAct;
+        return `<button class="act-btn ${isFixed ? 'fixed' : ''}" ${!state.diagnosed ? 'disabled' : ''} onclick="doRepair('${a.key}')">${isFixed ? '✔ ' : ''}${a.label}</button>`;
+      }).join('');
+
+      box.innerHTML = `
+        <div style="border-bottom:1px solid var(--border-dim); padding-bottom:8px;">
+          <strong style="color:${sc.severity === 'danger' ? 'var(--c-red)' : 'var(--c-amber)'}; font-size:0.94rem;">
+            [${sc.code}] ${sc.title}
+          </strong>
+        </div>
+
+        <div>
+          <div class="step-title">Step 1：現場儀器量測</div>
+          ${measureHtml}
+        </div>
+
+        <div>
+          <div class="step-title">Step 2：判斷根本原因</div>
+          ${optHtml}
+          ${state.wrongOpt !== null ? `<div class="feedback err">答案不正確，請重新檢視 Step 1 的量測數據回饋。</div>` : ''}
+          ${state.diagnosed ? `<div class="feedback ok">✔ 判斷正確！已解鎖 Step 3 排除操作。</div>` : ''}
+        </div>
+
+        <div>
+          <div class="step-title">Step 3：執行排除處置</div>
+          <div class="action-grid">${actHtml}</div>
+          ${state.wrongAct ? `<div class="feedback err" style="margin-top:6px;">處置方式不正確，請重新選擇。</div>` : ''}
+          ${state.repaired ? `<div class="feedback ok" style="margin-top:6px;">✔ 故障排除完成！請點擊右上角「RESET」復歸並練習下一題。</div>` : ''}
+        </div>
+      `;
+    }
+
+    function updateUI() {
+      const m = state.metrics;
+      const sc = SCENARIOS.find(x => x.id === state.activeId);
+      const isFault = sc && !sc.isNormal && !state.repaired;
+
+      // 8 項 KPI 數值
+      document.getElementById('valRoomT').textContent = m.roomT.toFixed(1);
+      document.getElementById('valCoilT').textContent = m.coilT.toFixed(1);
+      document.getElementById('valHp').textContent    = m.hp.toFixed(1);
+      document.getElementById('valLp').textContent    = m.lp.toFixed(1);
+      document.getElementById('subHpPsi').textContent = `${Math.round(m.hp * 14.504)} psi (正常 14~17)`;
+      document.getElementById('subLpPsi').textContent = `${Math.round(m.lp * 14.504)} psi (正常 1.5~2.2)`;
+      document.getElementById('valDisT').textContent  = Math.round(m.disT);
+      document.getElementById('valAmp').textContent   = m.amp.toFixed(1);
+      document.getElementById('valSh').textContent    = m.sh.toFixed(1);
+      document.getElementById('valCode').textContent  = m.code;
+      document.getElementById('subCodeName').textContent = m.codeName;
+
+      // 進度條
+      document.getElementById('barRoomT').style.width = Math.min(100, Math.max(5, ((m.roomT + 25) / 25) * 100)) + '%';
+      document.getElementById('barCoilT').style.width = Math.min(100, Math.max(5, ((m.coilT + 35) / 45) * 100)) + '%';
+      document.getElementById('barHp').style.width    = Math.min(100, (m.hp / 26) * 100) + '%';
+      document.getElementById('barLp').style.width    = Math.min(100, (m.lp / 3.2) * 100) + '%';
+      document.getElementById('barDisT').style.width  = Math.min(100, (m.disT / 120) * 100) + '%';
+      document.getElementById('barAmp').style.width   = Math.min(100, (m.amp / 14) * 100) + '%';
+      document.getElementById('barSh').style.width    = Math.min(100, (m.sh / 24) * 100) + '%';
+
+      // KPI 異常警示色彩
+      document.getElementById('cardRoomT').className = 'kpi-card' + (m.roomT > -10 ? ' danger' : m.roomT > -14 ? ' warn' : '');
+      document.getElementById('cardHp').className    = 'kpi-card' + (m.hp >= 21 ? ' danger' : m.hp >= 18 ? ' warn' : '');
+      document.getElementById('cardLp').className    = 'kpi-card' + (m.lp <= 0.7 ? ' danger' : m.lp <= 1.2 ? ' warn' : '');
+      document.getElementById('cardDisT').className  = 'kpi-card' + (m.disT >= 100 ? ' danger' : m.disT >= 92 ? ' warn' : '');
+      document.getElementById('cardAmp').className   = 'kpi-card' + (m.amp >= 11 ? ' danger' : '');
+      document.getElementById('cardSh').className    = 'kpi-card' + (m.sh >= 15 ? ' danger' : (m.sh > 9 || m.sh < 4) ? ' warn' : '');
+      document.getElementById('cardCode').className  = 'kpi-card' + (isFault ? (sc.severity === 'danger' ? ' danger' : ' warn') : '');
+      document.getElementById('valCode').style.color = isFault ? (sc.severity === 'danger' ? 'var(--c-red)' : 'var(--c-amber)') : 'var(--c-green)';
+
+      // 頂部狀態與警報橫幅
+      const hdrLed = document.getElementById('hdrLed');
+      const hdrText = document.getElementById('hdrStateText');
+      const banner = document.getElementById('alarmBanner');
+      const tag = document.getElementById('headerCodeTag');
+
+      if (isFault) {
+        hdrLed.className = `led ${sc.severity === 'danger' ? 'red' : 'amber'}`;
+        hdrText.textContent = sc.severity === 'danger' ? '異常跳脫 / 警報' : '異常警報';
+        hdrText.style.color = sc.severity === 'danger' ? 'var(--c-red)' : 'var(--c-amber)';
+        banner.className = `alarm-banner active ${sc.severity === 'warn' ? 'warn' : ''}`;
+        document.getElementById('bannerCode').textContent = sc.code;
+        document.getElementById('bannerMsg').textContent = sc.title;
+        tag.textContent = `ERR: ${sc.code}`;
+      } else {
+        hdrLed.className = 'led green';
+        hdrText.textContent = '正常運轉';
+        hdrText.style.color = 'var(--c-green)';
+        banner.className = 'alarm-banner';
+        tag.textContent = 'STATUS: NORMAL';
+      }
+
+      // 除霜狀態指示
+      document.getElementById('defrostLed').className = state.defrostMode ? 'led red' : 'led cyan';
+      document.getElementById('defrostText').textContent = state.defrostMode ? '除霜加熱中' : '製冷模式';
+      document.getElementById('defrostHeater').classList.toggle('heater-glow', state.defrostMode);
+
+      // 情境按鈕高亮
+      document.querySelectorAll('.sc-btn').forEach(b => b.classList.remove('active', 'normal-active'));
+      const activeBtn = document.getElementById(`scbtn-${state.activeId}`);
+      if (activeBtn) activeBtn.classList.add(state.activeId === 'normal' ? 'normal-active' : 'active');
+
+      // SVG 標籤同步與特效
+      document.getElementById('svgCompAmp').textContent = `${m.amp.toFixed(1)}A / ${Math.round(m.disT)}°C`;
+      document.getElementById('svgCtrlTemp').textContent = `${m.roomT.toFixed(1)} °C`;
+      document.getElementById('svgCtrlTemp').setAttribute('fill', m.roomT > -12 ? '#f87171' : '#4ade80');
+
+      const stopCompFlow = state.defrostMode || (isFault && sc.compStop);
+      document.querySelectorAll('.pipe-flow').forEach(el => el.classList.toggle('pipe-stop', stopCompFlow));
+      document.getElementById('evapFanSpin').classList.toggle('spin-stop', state.defrostMode || (isFault && sc.evapFanStop));
+      document.getElementById('condFanSpin').classList.toggle('spin-stop', state.defrostMode || (isFault && sc.condFanStop));
+      document.getElementById('coldWindGroup').classList.toggle('wind-stop', state.defrostMode || (isFault && (sc.evapFanStop || sc.compStop)));
+      document.getElementById('frostOverlay').style.display = (isFault && sc.frost && !state.defrostMode) ? 'block' : 'none';
+      document.getElementById('sightBubbles').style.display = (isFault && sc.bubbles) ? 'block' : 'none';
+      document.getElementById('drainIceGroup').style.display = (isFault && sc.drainIce) ? 'block' : 'none';
+      document.getElementById('doorLeakGlow').style.display = (isFault && sc.doorLeak) ? 'block' : 'none';
+
+      // SVG 故障高亮框
+      ['node-evap','node-evapFan','node-drain','node-door','node-comp','node-cond','node-receiver','node-drier','node-sight','node-txv','node-ctrl'].forEach(id => {
+        document.getElementById(id)?.classList.remove('fault-ring-red', 'fault-ring-amber');
+      });
+      if (isFault && sc.faultNode) {
+        document.getElementById(sc.faultNode)?.classList.add(sc.faultClass);
+      }
+    }
+
+    // 初始化
+    initScenarioButtons();
+    addLog('冷凍庫 Walk-in Freezer SCADA/HMI 監控連線正常，庫溫 -18.0°C 穩定運轉中。', 'ok');
+    updateUI();
+  </script>
+</body>
+</html>
